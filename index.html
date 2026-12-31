@@ -124,7 +124,7 @@ const sb = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON
 
 // ---------- constants ----------
 const POLL_MS = 30000;
-const APP_VERSION = "3.5.2";
+const APP_VERSION = "3.6.0";
 const MEMBER_COLORS = [
   { name: "Coral", hex: "#E2564B" }, { name: "Tangerine", hex: "#E87A33" },
   { name: "Amber", hex: "#E8A13A" }, { name: "Lime", hex: "#7CB342" },
@@ -2133,13 +2133,11 @@ function FitSetup({ initial, onDone, onCancel, startStep }) {
             className="w-full px-4 py-3 rounded-2xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
           <p className="text-[11px] text-slate-400 pt-1.5">The AI coach reads this and builds exercises around what you actually have.</p>
         </>)}
-        <p className={lbl}>DAILY STEP GOAL</p>
-        <input inputMode="numeric" value={p.stepGoal} onChange={(e) => set("stepGoal", e.target.value.replace(/\D/g, ""))} className={inp} />
       </>)}
 
       <div className="flex gap-3 pt-7">
         {step > 1 && <button onClick={() => setStep(step - 1)} className="h-14 px-6 rounded-full bg-white border border-slate-200 font-bold text-slate-700">Back</button>}
-        <button onClick={() => (step < 3 ? setStep(step + 1) : onDone({ ...p, stepGoal: Number(p.stepGoal) || 8000 }))}
+        <button onClick={() => (step < 3 ? setStep(step + 1) : onDone({ ...p }))}
           className="flex-1 h-14 rounded-full text-white text-base font-extrabold" style={{ background: "linear-gradient(135deg,#0B6B63,#15968B)", boxShadow: "0 8px 20px rgba(11,107,99,0.25)" }}>
           {step < 3 ? "Next" : "Save and start"}
         </button>
@@ -2303,9 +2301,9 @@ function WeightTracker({ me, units, showToast }) {
   }
 
   return (
-    <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-4">
+    <div className="mt-5 bg-white rounded-3xl shadow-sm p-4">
       <div className="flex items-baseline justify-between">
-        <p className="text-[11px] font-bold tracking-wider text-slate-400">WEIGHT</p>
+        <p className="text-base font-extrabold text-slate-800">Weight</p>
         <div className="flex gap-1">
           {[[30, "30d"], [90, "90d"], [0, "All"]].map(([d, l]) => (
             <button key={l} onClick={() => setRange(d)} className={`px-2.5 h-6 rounded-full text-[11px] font-bold ${range === d ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-500"}`}>{l}</button>
@@ -2344,7 +2342,7 @@ function WeightTracker({ me, units, showToast }) {
 function FitnessView({ me, showToast }) {
   const [profile, setProfile] = useState(() => lsGet(fitKey(me, "profile"), null));
   const [log, setLog] = useState(() => lsGet(fitKey(me, "log"), []));
-  const [steps, setSteps] = useState(() => lsGet(fitKey(me, "steps"), {}));
+  const [showAdj, setShowAdj] = useState(false);
   const [setup, setSetup] = useState(0);
   const [minutes, setMinutes] = useState(() => (lsGet(fitKey(me, "profile"), null) || {}).minutes || 15);
   const [setsOv, setSetsOv] = useState(null);
@@ -2356,7 +2354,6 @@ function FitnessView({ me, showToast }) {
   const [busy, setBusy] = useState(false);
   const [detail, setDetail] = useState(null);
   const [playing, setPlaying] = useState(false);
-  const [stepsIn, setStepsIn] = useState("");
 
   const saveProfile = (p) => { setProfile(p); lsSet(fitKey(me, "profile"), p); setSetup(0); setMinutes(p.minutes || 15); setAiIds(null); };
   const pr = profile || {};
@@ -2400,14 +2397,6 @@ function FitnessView({ me, showToast }) {
     setLog(next); lsSet(fitKey(me, "log"), next); setPlaying(false);
     showToast("Workout saved. Great job!");
   };
-  const addSteps = () => {
-    const n = parseInt(stepsIn, 10);
-    if (!n || n < 0) return;
-    const tk = todayKey();
-    const next = { ...steps, [tk]: (steps[tk] || 0) + n };
-    setSteps(next); lsSet(fitKey(me, "steps"), next); setStepsIn("");
-  };
-
   // this week, Monday first
   const now = new Date();
   const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
@@ -2416,35 +2405,39 @@ function FitnessView({ me, showToast }) {
   const doneDates = new Set(log.map((l) => l.date));
   const weekDone = week.filter((d) => doneDates.has(d.key)).length;
   const todayIsWorkoutDay = sched.includes(now.getDay());
-  const todaySteps = steps[todayKey()] || 0;
-  const goal = profile.stepGoal || 8000;
 
+  const doneToday = doneDates.has(todayKey());
   return (
     <div className="px-4 pb-28">
-      <div className="flex items-center justify-between pb-3">
-        <p className="text-[11px] font-bold tracking-[0.14em]" style={{ color: "#0B6B63" }}>PRIVATE TO THIS PHONE</p>
+      <div className="flex justify-end pb-2">
         <button onClick={() => setSetup(1)} className="text-xs font-semibold text-teal-700">Edit my setup</button>
       </div>
 
-      <div className="flex gap-1.5 bg-white rounded-2xl border border-slate-200 p-3 mb-3">
-        {week.map((d) => {
-          const done = doneDates.has(d.key), isToday = d.key === todayKey(), planned = sched.includes(d.dow);
-          return (
-            <div key={d.key} className="flex-1 flex flex-col items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-400">{d.label}</span>
-              <span className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold"
-                style={done ? { background: "#0B6B63", color: "#fff" } : isToday ? { border: "2px solid #0B6B63", color: "#0B6B63" } : planned ? { border: "1.5px dashed #94a3b8" } : { border: "1px solid #e2e8f0" }}>
-                {done ? "✓" : isToday ? "●" : ""}
-              </span>
-            </div>
-          );
-        })}
+      <div className="bg-white rounded-3xl shadow-sm p-4">
+        <div className="flex items-baseline justify-between">
+          <p className="text-base font-extrabold text-slate-800">This week</p>
+          <p className="text-sm font-bold text-teal-700">{weekDone} of {sched.length} done</p>
+        </div>
+        <div className="flex gap-1 pt-3">
+          {week.map((d) => {
+            const done = doneDates.has(d.key), isToday = d.key === todayKey(), planned = sched.includes(d.dow);
+            return (
+              <div key={d.key} className="flex-1 flex flex-col items-center gap-1.5">
+                <span className={`text-[11px] font-bold ${isToday ? "text-teal-700" : "text-slate-400"}`}>{d.label}</span>
+                <span className="w-9 h-9 rounded-full flex items-center justify-center text-sm font-extrabold"
+                  style={done ? { background: "#0B6B63", color: "#fff" } : planned ? { border: "2px solid #0B6B63", color: "#0B6B63" } : { background: "#f1f5f9" }}>
+                  {done ? "✓" : planned ? "•" : ""}
+                </span>
+                <span className="text-[10px] font-semibold text-slate-400 h-3">{isToday ? "today" : ""}</span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-[12px] text-slate-500 pt-1">{doneToday ? "Nice work, today is done." : todayIsWorkoutDay ? "Today is a workout day." : "Today is a rest day. A short workout is always fine."}</p>
       </div>
-      <p className="text-[12px] text-slate-500 pb-3 px-1">{weekDone} of {sched.length} planned workouts done this week. {todayIsWorkoutDay ? (doneDates.has(todayKey()) ? "Today is done." : "Today is a workout day.") : "Today is a rest day, but a short one is always fine."}</p>
 
-      <div className="rounded-3xl p-4 text-white" style={{ background: "linear-gradient(135deg,#0B6B63 0%,#15968B 100%)", boxShadow: "0 8px 20px rgba(11,107,99,0.25)" }}>
-        <p className="text-xs font-bold tracking-widest opacity-85">HOW MUCH TIME DO YOU HAVE?</p>
-        <div className="flex items-center gap-3 pt-3">
+      <div className="rounded-3xl p-5 mt-3 text-white" style={{ background: "linear-gradient(135deg,#0B6B63 0%,#15968B 100%)" }}>
+        <div className="flex items-center gap-3">
           <button onClick={() => setMinutes(Math.max(3, minutes - 1))} className="w-11 h-11 rounded-full bg-white/20 text-2xl font-bold">−</button>
           <div className="flex-1 text-center"><span className="text-5xl font-extrabold clock">{minutes}</span><span className="text-lg font-bold opacity-85"> min</span></div>
           <button onClick={() => setMinutes(Math.min(90, minutes + 1))} className="w-11 h-11 rounded-full bg-white/20 text-2xl font-bold">+</button>
@@ -2454,46 +2447,52 @@ function FitnessView({ me, showToast }) {
             <button key={m} onClick={() => setMinutes(m)} className={`h-8 px-3 rounded-full text-[13px] font-bold ${minutes === m ? "bg-white text-teal-800" : "bg-white/20"}`}>{m}</button>
           ))}
         </div>
-        <p className="text-center text-[13px] pt-3 opacity-95">
-          {plan.items.length} exercises, {plan.sets} {plan.sets === 1 ? "round" : "rounds"}, {plan.secs} seconds each. About {Math.round(plan.totalSec / 60)} min.
+        <p className="text-center text-[12px] pt-3 opacity-90">
+          {plan.items.length} exercises · {plan.sets} {plan.sets === 1 ? "round" : "rounds"} · {plan.secs} sec each
         </p>
       </div>
 
-      <div className="flex gap-2.5 pt-3">
-        <div className="flex-1"><p className="text-[11px] font-bold tracking-wider text-slate-400 pb-1">SETS (ROUNDS)</p>
-          <FitStepper value={setsOv ?? plan.sets} min={1} max={8} step={1} unit="rounds" auto={setsOv == null} onChange={setSetsOv} onAuto={() => setSetsOv(setsOv == null ? plan.sets : null)} /></div>
-        <div className="flex-1"><p className="text-[11px] font-bold tracking-wider text-slate-400 pb-1">EACH SET</p>
-          <FitStepper value={secsOv ?? plan.secs} min={15} max={90} step={5} unit="seconds" auto={secsOv == null} onChange={setSecsOv} onAuto={() => setSecsOv(secsOv == null ? plan.secs : null)} /></div>
-      </div>
-      <p className="text-[11px] text-slate-400 pt-1.5 px-1">Leave these on Auto and the app fits the sets and reps to your time. Set one yourself and it adjusts the rest.</p>
-
-      {pr.gear && pr.style !== "body" && (
-        <button onClick={() => setSetup(3)} className="mt-3 w-full text-left rounded-xl bg-white border border-slate-200 px-3 py-2">
-          <span className="block text-[10px] font-bold tracking-wider text-slate-400">YOUR OTHER GEAR (the AI coach uses it)</span>
-          <span className="block text-[13px] text-slate-700 truncate">{pr.gear} <span className="text-teal-700 font-bold">· edit</span></span>
-        </button>
-      )}
-      {(baseEquip.db || baseEquip.band) && (
-        <div className="flex items-center gap-2 pt-3 flex-wrap">
-          <span className="text-[11px] font-bold tracking-wider text-slate-400">TODAY</span>
-          <FitChip on={!equip.db && !equip.band} onClick={() => setEquipToday({ db: false, band: false })}>Body weight</FitChip>
-          {baseEquip.db && <FitChip on={equip.db} onClick={() => setEquipToday({ ...equip, db: !equip.db })}>Dumbbells</FitChip>}
-          {baseEquip.band && <FitChip on={equip.band} onClick={() => setEquipToday({ ...equip, band: !equip.band })}>Bands</FitChip>}
+      <button onClick={() => setShowAdj((v) => !v)} className="w-full flex items-center justify-between px-1 pt-3 text-[13px] font-bold text-slate-500">
+        <span>Adjust rounds, seconds and gear</span><span>{showAdj ? "▴" : "▾"}</span>
+      </button>
+      {showAdj && (
+        <div className="pt-2">
+          <div className="flex gap-2.5">
+            <div className="flex-1"><p className="text-[11px] font-bold tracking-wider text-slate-400 pb-1">ROUNDS</p>
+              <FitStepper value={setsOv ?? plan.sets} min={1} max={8} step={1} unit="rounds" auto={setsOv == null} onChange={setSetsOv} onAuto={() => setSetsOv(setsOv == null ? plan.sets : null)} /></div>
+            <div className="flex-1"><p className="text-[11px] font-bold tracking-wider text-slate-400 pb-1">EACH SET</p>
+              <FitStepper value={secsOv ?? plan.secs} min={15} max={90} step={5} unit="seconds" auto={secsOv == null} onChange={setSecsOv} onAuto={() => setSecsOv(secsOv == null ? plan.secs : null)} /></div>
+          </div>
+          <p className="text-[11px] text-slate-400 pt-1.5 px-1">Auto fits everything to your time. Set one and the other adjusts.</p>
+          {(baseEquip.db || baseEquip.band) && (
+            <div className="flex items-center gap-2 pt-3 flex-wrap">
+              <span className="text-[11px] font-bold tracking-wider text-slate-400">TODAY</span>
+              <FitChip on={!equip.db && !equip.band} onClick={() => setEquipToday({ db: false, band: false })}>Body weight</FitChip>
+              {baseEquip.db && <FitChip on={equip.db} onClick={() => setEquipToday({ ...equip, db: !equip.db })}>Dumbbells</FitChip>}
+              {baseEquip.band && <FitChip on={equip.band} onClick={() => setEquipToday({ ...equip, band: !equip.band })}>Bands</FitChip>}
+            </div>
+          )}
+          {pr.gear && pr.style !== "body" && (
+            <button onClick={() => setSetup(3)} className="mt-3 w-full text-left rounded-xl bg-white border border-slate-200 px-3 py-2">
+              <span className="block text-[10px] font-bold tracking-wider text-slate-400">YOUR OTHER GEAR (the AI coach uses it)</span>
+              <span className="block text-[13px] text-slate-700 truncate">{pr.gear} <span className="text-teal-700 font-bold">· edit</span></span>
+            </button>
+          )}
         </div>
       )}
 
-      <div className="flex items-center justify-between pt-4 pb-2">
-        <p className="text-xs font-extrabold tracking-wider text-slate-500">{aiInfo ? aiInfo.title.toUpperCase() : `YOUR ${minutes} MINUTE WORKOUT`}</p>
+      <div className="flex items-center justify-between pt-5 pb-2 px-0.5">
+        <p className="text-base font-extrabold text-slate-800">{aiInfo ? aiInfo.title : `Your ${minutes} minute workout`}</p>
         <button onClick={() => { setAiIds(null); setAiInfo(null); setSeed((s) => s + 1); }} className="text-xs font-bold text-teal-700">Shuffle</button>
       </div>
       <ul className="space-y-2">
-        {plan.items.map((ex, k) => (
+        {plan.items.map((ex) => (
           <li key={ex.id}>
-            <button onClick={() => setDetail(ex)} className="w-full flex items-center gap-3 bg-white rounded-2xl border border-slate-200 p-3 text-left active:bg-slate-50">
-              <span className="w-11 h-11 rounded-xl bg-teal-50 flex items-center justify-center text-xl">{FIT_GROUP_ICON[ex.group]}</span>
+            <button onClick={() => setDetail(ex)} className="w-full flex items-center gap-3 bg-white rounded-2xl shadow-sm px-3.5 py-3 text-left active:bg-slate-50">
+              <span className="text-xl w-7 text-center">{FIT_GROUP_ICON[ex.group]}</span>
               <span className="flex-1 min-w-0">
-                <span className="block text-[15px] font-bold text-slate-800">{ex.name}</span>
-                <span className="block text-[12px] text-slate-500">{fitReps(ex, plan.secs)} · tap to see how</span>
+                <span className="block text-[15px] font-bold text-slate-800 truncate">{ex.name}</span>
+                <span className="block text-[12px] text-slate-400">{fitReps(ex, plan.secs)}</span>
               </span>
               <span className="text-slate-300 text-lg">›</span>
             </button>
@@ -2501,36 +2500,19 @@ function FitnessView({ me, showToast }) {
         ))}
       </ul>
       {aiInfo?.tip && <p className="text-[12px] text-slate-500 pt-2 px-1">Coach tip: {aiInfo.tip}</p>}
-
-      <div className="flex gap-3 pt-4">
-        <button onClick={buildAI} disabled={busy} className="flex-1 h-12 rounded-full bg-white border border-teal-600 text-teal-800 text-sm font-extrabold disabled:opacity-50">{busy ? "Asking the coach…" : "✨ Let the AI coach pick"}</button>
-        <button onClick={() => setPlaying(true)} className="flex-1 h-12 rounded-full text-white text-base font-extrabold" style={{ background: "linear-gradient(135deg,#0B6B63,#15968B)", boxShadow: "0 8px 20px rgba(11,107,99,0.25)" }}>Start</button>
-      </div>
       {avoid.length > 0 && <p className="text-[11px] text-slate-400 pt-2 px-1">Skipping moves that stress: {avoid.join(", ")}.</p>}
 
-      <div className="mt-5 bg-white rounded-2xl border border-slate-200 p-4">
-        <div className="flex items-baseline justify-between">
-          <p className="text-[11px] font-bold tracking-wider text-slate-400">STEPS TODAY</p>
-          <p className="text-[11px] text-slate-400">Goal {goal.toLocaleString()}</p>
-        </div>
-        <p className="text-3xl font-extrabold text-slate-900 pt-0.5">{todaySteps.toLocaleString()}</p>
-        <div className="h-2 rounded-full bg-slate-100 mt-2 overflow-hidden"><div className="h-2 rounded-full" style={{ width: `${Math.min(100, (todaySteps / goal) * 100)}%`, background: "#0B6B63" }} /></div>
-        <div className="flex gap-2 pt-3">
-          <input inputMode="numeric" value={stepsIn} onChange={(e) => setStepsIn(e.target.value.replace(/\D/g, ""))} placeholder="Add steps from your phone's health app"
-            className="flex-1 h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
-          <button onClick={addSteps} className="h-11 px-5 rounded-xl text-white text-sm font-bold" style={{ background: "#0B6B63" }}>Add</button>
-        </div>
-        <p className="text-[10px] text-slate-400 pt-1.5">Web apps cannot read the step counter, so type your steps in.</p>
-      </div>
+      <button onClick={() => setPlaying(true)} className="w-full h-14 mt-4 rounded-full text-white text-base font-extrabold" style={{ background: "linear-gradient(135deg,#0B6B63,#15968B)", boxShadow: "0 8px 20px rgba(11,107,99,0.25)" }}>Start workout</button>
+      <button onClick={buildAI} disabled={busy} className="w-full h-11 mt-2 rounded-full text-teal-800 text-sm font-bold disabled:opacity-50">{busy ? "Asking the coach…" : "✨ Let the AI coach pick"}</button>
 
       <WeightTracker me={me} units={profile.units || "metric"} showToast={showToast} />
 
       {log.length > 0 && (
         <div className="pt-5">
-          <p className="text-xs font-extrabold tracking-wider text-slate-500 pb-2">RECENT WORKOUTS</p>
+          <p className="text-base font-extrabold text-slate-800 pb-2 px-0.5">Recent workouts</p>
           <ul className="space-y-2">
-            {log.slice(0, 6).map((l, k) => (
-              <li key={l.at + "-" + k} className="bg-white rounded-2xl border border-slate-200 px-3.5 py-2.5">
+            {log.slice(0, 3).map((l, k) => (
+              <li key={l.at + "-" + k} className="bg-white rounded-2xl shadow-sm px-3.5 py-2.5">
                 <div className="flex items-center justify-between"><span className="text-sm font-bold text-slate-800">{fmtShort(l.date)}</span><span className="text-xs font-bold text-teal-700">{l.minutes} min · {l.sets} {l.sets === 1 ? "round" : "rounds"}</span></div>
                 <p className="text-[12px] text-slate-500 truncate">{l.names.join(", ")}</p>
               </li>
@@ -2538,7 +2520,7 @@ function FitnessView({ me, showToast }) {
           </ul>
         </div>
       )}
-      <p className="text-[10px] text-slate-400 text-center pt-5">General fitness ideas, not medical advice. Stop if something hurts.</p>
+      <p className="text-[10px] text-slate-400 text-center pt-5">Private to this phone. General fitness ideas, not medical advice. Stop if something hurts.</p>
 
       {detail && <FitDetail ex={detail} secs={plan.secs} onClose={() => setDetail(null)} />}
       {playing && <FitPlayer plan={plan} onFinish={finish} onClose={() => setPlaying(false)} />}
