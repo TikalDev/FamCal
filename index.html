@@ -124,7 +124,7 @@ const sb = configured ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON
 
 // ---------- constants ----------
 const POLL_MS = 30000;
-const APP_VERSION = "3.6.0";
+const APP_VERSION = "3.7.0";
 const MEMBER_COLORS = [
   { name: "Coral", hex: "#E2564B" }, { name: "Tangerine", hex: "#E87A33" },
   { name: "Amber", hex: "#E8A13A" }, { name: "Lime", hex: "#7CB342" },
@@ -1753,7 +1753,8 @@ function ConfigNotice() {
 // FITNESS: exercise library, animated figure, planner
 // ============================================================
 const FIT_LEN = { torso: 0.55, thigh: 0.45, shin: 0.45, upper: 0.30, fore: 0.28 };
-const FIT_BASE = { u: 0, pl: 8, pa: 10, t: [0, 0], s: [0, 0], a: [0, 0], f: [0, 0], pz: 0, lift: 0, db: 0, band: 0 };
+const FIT_FOOT = 0.14;
+const FIT_BASE = { ft: 0, u: 0, pl: 8, pa: 10, t: [0, 0], s: [0, 0], a: [0, 0], f: [0, 0], pz: 0, lift: 0, db: 0, band: 0 };
 const fitNorm = (p) => {
   const o = { ...FIT_BASE, ...p };
   ["t", "s", "a", "f"].forEach((k) => { if (!Array.isArray(o[k])) o[k] = [o[k], o[k]]; });
@@ -1785,6 +1786,8 @@ function fitRig(p) {
     const an = add(kn, mul(dv(side, p.pl, p.s[i]), FIT_LEN.shin));
     const el = add(sh, mul(dv(side, p.pa, p.a[i]), FIT_LEN.upper));
     const wr = add(el, mul(dv(side, p.pa, p.f[i]), FIT_LEN.fore));
+    const to = add(an, [0, -FIT_FOOT * Math.sin(r(p.ft)), FIT_FOOT * Math.cos(r(p.ft))]);
+    J["to" + k] = to;
     J["hip" + k] = hip; J["sh" + k] = sh; J["kn" + k] = kn; J["an" + k] = an; J["el" + k] = el; J["wr" + k] = wr;
   });
   let minY = Infinity;
@@ -1849,7 +1852,7 @@ const FIT_EX = [
     poses: [{ t: [85, 0], s: [-5, 0], a: [-30, 30], f: [60, 100] }, { t: [0, 85], s: [0, -5], a: [30, -30], f: [100, 60] }],
     how: ["Stand tall.", "Run in place, lifting each knee to hip height.", "Pump your arms and stay light on your feet."], tip: "March instead of running for a low-impact version." },
   { id: "calf", name: "Calf raise", group: "legs", eq: "body", avoid: ["ankles"], repSec: 2.5, period: 2500,
-    poses: [{ a: [10, 10], f: [-40, -40] }, { lift: 0.1, a: [10, 10], f: [-40, -40] }],
+    poses: [{ a: [10, 10], f: [-40, -40] }, { ft: 62, a: [10, 10], f: [-40, -40] }],
     how: ["Stand with feet hip width apart.", "Rise up onto your toes as high as you can.", "Lower slowly. Hold a wall for balance if needed."], tip: "Pause for a second at the top." },
   { id: "wallsit", name: "Wall sit", group: "legs", eq: "body", avoid: ["knees"], repSec: null, period: 3000, wall: true,
     poses: [{ t: [90, 90], s: [0, 0], a: [20, 20], f: [90, 90] }, { t: [90, 90], s: [0, 0], u: 1, a: [25, 25], f: [90, 90] }],
@@ -1969,9 +1972,9 @@ function FitFigureInner({ ex, size = 150, color = "#0B6B63", paused = false, lab
     const prone = pose.u > 55 && pose.u < 120;
     const foot = (k, op) => {
       if (prone) return null;
-      const a = J["an" + k];
-      const dx = v === "f" ? (k === "L" ? -0.11 : 0.11) : 0.13;
-      return <line key={"ft" + k} x1={X(a)} y1={Y(a)} x2={X(a) + dx} y2={Y(a)} stroke={color} strokeWidth="0.07" strokeLinecap="round" opacity={op} />;
+      const a = J["an" + k], to = J["to" + k];
+      const dx = v === "f" ? (k === "L" ? -0.11 : 0.11) : 0;
+      return <line key={"ft" + k} x1={X(a)} y1={Y(a)} x2={X(to) + dx} y2={Y(to)} stroke={color} strokeWidth="0.07" strokeLinecap="round" opacity={op} />;
     };
     const legs = (k, op) => [ln("hip" + k, "kn" + k, op, 0.115, "t" + k), ln("kn" + k, "an" + k, op, 0.09, "s" + k), foot(k, op)];
     const arms = (k, op) => [ln("sh" + k, "el" + k, op, 0.078, "u" + k), ln("el" + k, "wr" + k, op, 0.064, "f" + k),
@@ -2300,16 +2303,80 @@ function WeightTracker({ me, units, showToast }) {
     );
   }
 
-  return (
+  const [ui, setUi] = useState(() => lsGet(fitKey(me, "ui"), {}));
+  const tog = (k) => { const n = { ...ui, [k]: !ui[k] }; setUi(n); lsSet(fitKey(me, "ui"), n); };
+  const openW = ui.wOpen === true, openG = ui.gOpen === true;
+  const [goal, setGoal] = useState(() => lsGet(fitKey(me, "goal"), null));
+  const [gVal, setGVal] = useState("");
+  const [gBy, setGBy] = useState("");
+  const [gEdit, setGEdit] = useState(false);
+  const saveGoal = () => {
+    const n = parseFloat(gVal);
+    if (!n || n < 20 || n > 700) { showToast && showToast("Type your goal weight in " + unit); return; }
+    const g = { kg: toKg(n), by: gBy || "", startKg: last ? last.kg : null, startAt: new Date().toISOString() };
+    setGoal(g); lsSet(fitKey(me, "goal"), g); setGEdit(false); setGVal(""); setGBy("");
+    showToast && showToast("Goal saved");
+  };
+  const clearGoal = () => { setGoal(null); lsSet(fitKey(me, "goal"), null); setGEdit(false); };
+  const startKg = goal ? (goal.startKg != null ? goal.startKg : rows[0] ? rows[0].kg : null) : null;
+  let togo = null, pct = null;
+  if (goal && last) {
+    togo = toShow(last.kg) - toShow(goal.kg);
+    if (startKg != null) { const tot = startKg - goal.kg; pct = Math.abs(tot) < 0.05 ? 100 : Math.max(0, Math.min(100, ((startKg - last.kg) / tot) * 100)); }
+  }
+  const reached = togo !== null && Math.abs(togo) < 0.05;
+  const byT = goal && goal.by ? new Date(goal.by + "T12:00:00").getTime() : null;
+  const weeksLeft = byT ? (byT - Date.now()) / (7 * 86400000) : null;
+  let gChart = null;
+  if (goal && rows.length >= 1) {
+    const gv = toShow(goal.kg);
+    const startMs = Math.max(new Date(rows[0].at).getTime(), new Date(goal.startAt).getTime());
+    const showPace = byT && startKg != null && byT > startMs;
+    const ys = rows.map((r) => toShow(r.kg)).concat([gv]);
+    if (showPace) ys.push(toShow(startKg));
+    let lo = Math.min(...ys), hi = Math.max(...ys);
+    if (hi - lo < 2) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.15; lo -= pad; hi += pad;
+    const t0 = new Date(rows[0].at).getTime();
+    const t1 = Math.max(new Date(last.at).getTime(), byT || 0, t0 + 86400000);
+    const sx = (t) => PL + ((t - t0) / (t1 - t0)) * (W - PL - PR);
+    const sy = (v) => PT + (1 - (v - lo) / (hi - lo)) * (H - PT - PB);
+    const path = rows.map((r, i) => `${i ? "L" : "M"}${sx(new Date(r.at).getTime()).toFixed(1)},${sy(toShow(r.kg)).toFixed(1)}`).join(" ");
+    const shortD = (ms) => new Date(ms).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+    gChart = (
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Weight compared with your goal">
+        {[0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; const y = sy(v); return (
+          <g key={f}><line x1={PL} x2={W - PR} y1={y} y2={y} stroke="#94a3b8" strokeOpacity="0.2" /><text x={PL - 4} y={y + 3} fontSize="9" textAnchor="end" fill="#94a3b8">{r1(v)}</text></g>
+        ); })}
+        <line x1={PL} x2={W - PR} y1={sy(gv)} y2={sy(gv)} stroke="#E8A13A" strokeWidth="1.8" strokeDasharray="5 4" />
+        <text x={W - PR} y={sy(gv) - 4} fontSize="9" textAnchor="end" fontWeight="700" fill="#C77F12">Goal {r1(gv)}</text>
+        {showPace && <line x1={sx(startMs)} y1={sy(toShow(startKg))} x2={sx(byT)} y2={sy(gv)} stroke="#94a3b8" strokeWidth="1.4" strokeDasharray="2 4" strokeLinecap="round" />}
+        <path d={path} fill="none" stroke="#0B6B63" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+        {rows.map((r, i) => <circle key={r.at} cx={sx(new Date(r.at).getTime())} cy={sy(toShow(r.kg))} r={i === rows.length - 1 ? 4 : 2.5} fill="#0B6B63" />)}
+        <text x={PL} y={H - 5} fontSize="9" fill="#94a3b8">{shortD(t0)}</text>
+        <text x={W - PR} y={H - 5} fontSize="9" textAnchor="end" fill="#94a3b8">{shortD(t1)}</text>
+      </svg>
+    );
+  }
+  const gSummary = goal ? (reached ? "Goal reached" : togo !== null ? `${r1(Math.abs(togo))} ${unit} to ${togo > 0 ? "lose" : "gain"}` : `${r1(toShow(goal.kg))} ${unit}`) : "Not set";
+  const weightCard = (
     <div className="mt-5 bg-white rounded-3xl shadow-sm p-4">
-      <div className="flex items-baseline justify-between">
-        <p className="text-base font-extrabold text-slate-800">Weight</p>
-        <div className="flex gap-1">
+      <div className="flex items-center justify-between">
+        <button onClick={() => tog("wOpen")} className="flex items-center gap-2 text-left flex-1 min-w-0 h-7">
+          <span className="text-base font-extrabold text-slate-800">Weight</span>
+          {!openW && <span className="text-sm font-bold text-slate-500 truncate">{last ? `${r1(toShow(last.kg))} ${unit}` : "Tap to open"}</span>}
+          <span className="text-slate-400 text-xs">{openW ? "▴" : "▾"}</span>
+        </button>
+        {openW && (
+          <div className="flex gap-1">
           {[[30, "30d"], [90, "90d"], [0, "All"]].map(([d, l]) => (
             <button key={l} onClick={() => setRange(d)} className={`px-2.5 h-6 rounded-full text-[11px] font-bold ${range === d ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-500"}`}>{l}</button>
           ))}
-        </div>
+          </div>
+        )}
       </div>
+      {openW && (
+        <div>
       <div className="flex items-end gap-4 pt-1">
         <p className="text-3xl font-extrabold text-slate-900">{last ? r1(toShow(last.kg)) : "--"}<span className="text-sm font-bold text-slate-400"> {unit}</span></p>
         {delta !== null && (
@@ -2335,8 +2402,65 @@ function WeightTracker({ me, units, showToast }) {
         </ul>
       )}
       <p className="text-[10px] text-slate-400 pt-2">Saved only on this phone.</p>
+        </div>
+      )}
     </div>
   );
+
+  const goalCard = (
+    <div className="mt-3 bg-white rounded-3xl shadow-sm p-4">
+      <button onClick={() => tog("gOpen")} className="w-full flex items-center justify-between text-left h-7">
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="text-base font-extrabold text-slate-800">Weight goal</span>
+          {!openG && <span className="text-sm font-bold text-slate-500 truncate">{gSummary}</span>}
+        </span>
+        <span className="text-slate-400 text-xs">{openG ? "▴" : "▾"}</span>
+      </button>
+      {openG && (
+        <div className="pt-2">
+          {(!goal || gEdit) ? (
+          <div className="pt-1">
+            <p className="text-[11px] font-bold tracking-wider text-slate-400 pb-1">GOAL WEIGHT ({unit})</p>
+            <input inputMode="decimal" value={gVal} onChange={(e) => setGVal(e.target.value.replace(/[^0-9.]/g, ""))} placeholder={goal ? String(r1(toShow(goal.kg))) : `e.g. ${imp ? 170 : 75}`}
+              className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            <p className="text-[11px] font-bold tracking-wider text-slate-400 pt-3 pb-1">REACH IT BY (OPTIONAL)</p>
+            <input type="date" value={gBy} onChange={(e) => setGBy(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            <div className="flex gap-2 pt-3">
+              <button onClick={saveGoal} className="flex-1 h-11 rounded-xl text-white text-sm font-bold" style={{ background: "#0B6B63" }}>Save goal</button>
+              {goal && <button onClick={() => setGEdit(false)} className="h-11 px-4 rounded-xl bg-slate-100 text-slate-600 text-sm font-bold">Cancel</button>}
+            </div>
+          </div>
+          ) : (
+            <div>
+              <div className="flex items-end justify-between">
+                <div><p className="text-[11px] font-bold tracking-wider text-slate-400">NOW</p><p className="text-2xl font-extrabold text-slate-900">{last ? r1(toShow(last.kg)) : "--"}<span className="text-sm font-bold text-slate-400"> {unit}</span></p></div>
+                <div className="text-right"><p className="text-[11px] font-bold tracking-wider text-slate-400">GOAL</p><p className="text-2xl font-extrabold" style={{ color: "#C77F12" }}>{r1(toShow(goal.kg))}<span className="text-sm font-bold text-slate-400"> {unit}</span></p></div>
+              </div>
+              {pct !== null && (
+                <div className="pt-3">
+                  <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-2.5 rounded-full" style={{ width: `${pct}%`, background: "#0B6B63" }} /></div>
+                  <p className="text-[12px] text-slate-500 pt-1.5">{reached ? "You reached your goal. Nice work." : `${r1(Math.abs(togo))} ${unit} to ${togo > 0 ? "lose" : "gain"} · ${Math.round(pct)}% there`}</p>
+                </div>
+              )}
+              {!last && <p className="text-[12px] text-slate-500 pt-3">Add a weigh-in in the Weight card to start tracking toward your goal.</p>}
+              {byT && last && !reached && (weeksLeft > 0
+                ? <p className="text-[12px] text-slate-500 pt-1">{`About ${r1(Math.abs(togo) / weeksLeft)} ${unit} a week to hit it by ${new Date(byT).toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" })}.`}</p>
+                : <p className="text-[12px] text-slate-500 pt-1">Your target date has passed. You can set a new one.</p>)}
+              <div className="pt-2">{gChart || (last ? null : <p className="text-xs text-slate-400 py-4 text-center">Your graph shows up after your first weigh-in.</p>)}</div>
+              <div className="flex gap-4 pt-2">
+                <button onClick={() => { setGEdit(true); setGVal(String(r1(toShow(goal.kg)))); setGBy(goal.by || ""); }} className="text-xs font-bold text-teal-700">Change goal</button>
+                <button onClick={clearGoal} className="text-xs font-bold text-slate-400">Remove goal</button>
+              </div>
+            </div>
+          )}
+          <p className="text-[10px] text-slate-400 pt-2">Saved only on this phone.</p>
+        </div>
+      )}
+    </div>
+  );
+
+  return (<>{weightCard}{goalCard}</>);
 }
 
 function FitnessView({ me, showToast }) {
